@@ -1,0 +1,3 @@
+import VerifyEmail from "@/components/VerifyEmail";
+import Link from "next/link";
+export default async function VerifyPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) { const { token } = await searchParams; return <main className="auth-shell"><section className="card auth-card verification-page-card"><div className="eyebrow">Email verification</div>{token ? <VerifyEmail token={token}/> : <div className="verification-result"><h2>Verification link incomplete</h2><p>Open the full verification link from your email to confirm your account.</p><Link className="button" href="/login">Back to login</Link></div>}</section></main>; }

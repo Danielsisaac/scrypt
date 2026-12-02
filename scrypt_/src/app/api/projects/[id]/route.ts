@@ -1,0 +1,20 @@
+import { requireUser, jsonAuthError } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { z } from "zod";
+import { audit } from "@/lib/audit";
+import { defaultWordCaps } from "@/lib/packages";
+
+const updateSchema = z.object({ title: z.string().min(2).max(180).optional(), topic: z.string().min(5).max(2000).optional(), citationStyle: z.string().optional(), minPublicationYear: z.number().int().nullable().optional(), maxPublicationYear: z.number().int().nullable().optional(), targetWords: z.number().int().min(100).optional() });
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try { const user = await requireUser(); const { id } = await params; const project = await prisma.project.findFirst({ where: { id, ownerId: user.id, deletedAt: null }, include: { package: true, folder: true, files: { select: { id: true, fileName: true, sizeBytes: true, createdAt: true } }, outlines: { orderBy: { version: "desc" }, take: 1 }, sections: { orderBy: [{ chapter: "asc" }, { key: "asc" }] }, jobs: { orderBy: { createdAt: "desc" }, take: 1 }, answers: true, claims: { include: { evidence: { include: { passage: true } } }, orderBy: [{ sectionKey: "asc" }, { sentenceIndex: "asc" }] }, exports: { orderBy: { version: "desc" } }, payments: { select: { status: true, currency: true, amountMinor: true, createdAt: true } } } }); if (!project) return Response.json({ error: "Project not found." }, { status: 404 }); const safeProject = { ...project, sections: project.sections.map(({ originalContent: _originalContent, ...section }) => section) }; return Response.json({ project: safeProject }); }
+  catch (e) { return jsonAuthError(e); }
+}
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try { const user = await requireUser(); const { id } = await params; const body = updateSchema.safeParse(await request.json().catch(() => null)); if (!body.success) return Response.json({ error: "Invalid project update." }, { status: 400 }); const project = await prisma.project.findFirst({ where: { id, ownerId: user.id, deletedAt: null }, include: { package: true } }); if (!project) return Response.json({ error: "Project not found." }, { status: 404 }); if (project.status !== "LOCKED") return Response.json({ error: "Project details are locked after payment." }, { status: 409 }); if (body.data.targetWords !== undefined) { const degreeCap = defaultWordCaps[project.degree]; const packageCap = project.package?.maxWords ?? degreeCap; const maxWords = project.scope === "CHAPTERS_1_2" ? Math.min(packageCap, degreeCap) : packageCap; if (body.data.targetWords > maxWords) return Response.json({ error: `This project allows up to ${maxWords.toLocaleString()} words.` }, { status: 400 }); } const updated = await prisma.project.update({ where: { id }, data: body.data }); await audit("PROJECT_UPDATED", { actorId: user.id, projectId: id }); return Response.json({ project: updated }); }
+  catch (e) { return jsonAuthError(e); }
+}
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try { const user = await requireUser(); const { id } = await params; const project = await prisma.project.findFirst({ where: { id, ownerId: user.id, deletedAt: null }, include: { files: true, sections: true, outlines: true, answers: true, claims: { include: { evidence: { include: { passage: true } } } }, payments: true, jobs: true, audits: true, reviewActions: true } }); if (!project) return Response.json({ error: "Project not found." }, { status: 404 });
+    const { archiveProject } = await import("@/lib/archive"); await archiveProject(project); await prisma.project.update({ where: { id }, data: { deletedAt: new Date(), archivedAt: new Date() } }); await audit("PROJECT_ARCHIVED_AND_DELETED", { actorId: user.id, projectId: id }); return Response.json({ ok: true, message: "Project removed from your workspace. An administrator retains a compressed archive." });
+  } catch (e) { return jsonAuthError(e); }
+}

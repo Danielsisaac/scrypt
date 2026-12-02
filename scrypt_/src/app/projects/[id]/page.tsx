@@ -1,0 +1,4 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import ProjectWorkspace from "@/components/ProjectWorkspace";
+export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) { const user = await getSession(); if (!user?.emailVerifiedAt) redirect("/login"); if (user.role === "ADMIN") redirect(user.mfaEnabledAt ? "/admin" : "/admin/setup-mfa"); const { id } = await params; const configuredTestEmail = process.env.DEV_TEST_EMAIL?.trim().toLowerCase(); const devTestEnabled = process.env.NODE_ENV !== "production" && user.role === "CLIENT" && Boolean(configuredTestEmail) && user.email.trim().toLowerCase() === configuredTestEmail; return <main className="wrap app-shell"><ProjectWorkspace projectId={id} devTestEnabled={devTestEnabled}/></main>; }

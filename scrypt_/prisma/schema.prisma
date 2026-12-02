@@ -1,0 +1,428 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENT
+  ADMIN
+}
+enum ProjectStatus {
+  LOCKED
+  OUTLINE_PENDING
+  OUTLINE_REVIEW
+  OUTLINE_APPROVED
+  GENERATING
+  REVIEW_READY
+  ON_HOLD
+  COMPLETE
+  FAILED
+}
+enum ProjectScope {
+  CHAPTERS_1_2
+  FULL_DISSERTATION
+  SELECTED_CHAPTERS
+}
+enum DegreeLevel {
+  BACHELORS
+  MASTERS
+  PHD
+}
+enum EvidencePool {
+  CLIENT_DOC
+  LITERATURE
+}
+enum EvidenceTier {
+  OA_FULL_TEXT
+  ABSTRACT
+  CLIENT_DOCUMENT
+}
+enum JobStatus {
+  QUEUED
+  RUNNING
+  RETRYING
+  COMPLETED
+  FAILED
+}
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+enum ReviewActionType {
+  EDIT
+  HOLD
+  RELEASE
+  APPROVE_OUTLINE
+}
+
+model User {
+  id              String   @id @default(uuid())
+  name            String
+  email           String   @unique
+  passwordHash    String
+  role            UserRole @default(CLIENT)
+  emailVerifiedAt DateTime?
+  mfaSecret       String?
+  mfaEnabledAt    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  folders         Folder[]
+  projects        Project[]
+  auditEvents     AuditEvent[]
+  invitesCreated  AdminInvite[] @relation("Inviter")
+  reviewActions   ReviewAction[]
+  emailVerifications EmailVerification[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+model EmailVerification {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model AdminInvite {
+  id        String   @id @default(uuid())
+  email     String
+  tokenHash String   @unique
+  inviterId String
+  expiresAt DateTime
+  acceptedAt DateTime?
+  createdAt DateTime @default(now())
+  inviter   User     @relation("Inviter", fields: [inviterId], references: [id])
+}
+
+model Folder {
+  id        String   @id @default(uuid())
+  userId    String
+  name      String
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects  Project[]
+  @@index([userId, deletedAt])
+}
+
+model Project {
+  id                  String        @id @default(uuid())
+  ownerId             String
+  folderId            String?
+  packageId           String?
+  title               String
+  topic               String
+  discipline          String?
+  scope               ProjectScope @default(CHAPTERS_1_2)
+  selectedChapters    Int[]         @default([])
+  degree              DegreeLevel
+  citationStyle       String        @default("apa")
+  minPublicationYear  Int?
+  maxPublicationYear  Int?
+  targetWords         Int?
+  interviewQuestions  Json?
+  currency            String        @default("NGN")
+  amountMinor         Int?
+  status              ProjectStatus @default(LOCKED)
+  clientApprovedAt    DateTime?
+  paidAt              DateTime?
+  deletedAt           DateTime?
+  archivedAt          DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  owner               User          @relation(fields: [ownerId], references: [id])
+  folder              Folder?       @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  package             Package?      @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  files               ProjectFile[]
+  answers             InterviewAnswer[]
+  outlines            Outline[]
+  sections            ManuscriptSection[]
+  claims              Claim[]
+  payments            Payment[]
+  jobs                GenerationJob[]
+  audits              AuditEvent[]
+  usage               UsageEntry[]
+  reviewActions       ReviewAction[]
+  exports             ProjectExport[]
+  @@index([ownerId, status])
+  @@index([folderId])
+}
+
+model Package {
+  id              String        @id @default(uuid())
+  name            String
+  scope           ProjectScope
+  degree          DegreeLevel
+  maxWords        Int
+  maxChapters     Int
+  priceNgnMinor   Int?
+  priceUsdMinor   Int?
+  enabled         Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  projects        Project[]
+  @@unique([scope, degree])
+}
+
+model OutlineArchetype {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  name            String
+  disciplineTags  String[]
+  template        Json
+  adaptationNotes String
+  mappingRules    Json
+  enabled         Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+}
+
+model ProjectFile {
+  id            String   @id @default(uuid())
+  projectId     String
+  fileName      String
+  mimeType      String
+  storageKey    String
+  sizeBytes     Int
+  extractedText String?
+  indexedAt     DateTime?
+  createdAt     DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  passages      EvidencePassage[]
+  @@index([projectId])
+}
+
+model InterviewAnswer {
+  id          String   @id @default(uuid())
+  projectId   String
+  questionKey String
+  question    String
+  answer      String?
+  skipped     Boolean  @default(false)
+  sourceFileId String?
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@unique([projectId, questionKey])
+}
+
+model Outline {
+  id          String   @id @default(uuid())
+  projectId   String
+  version     Int
+  content     Json
+  status      String   @default("DRAFT")
+  approvedAt  DateTime?
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@unique([projectId, version])
+}
+
+model ManuscriptSection {
+  id          String   @id @default(uuid())
+  projectId   String
+  key         String
+  title       String
+  chapter     Int
+  targetWords Int?
+  content     String?
+  originalContent String?
+  rewriteCandidates Json?
+  selectedCandidate Int?
+  rewriteTone String?
+  rewriteIntensity Int?
+  rewriteError String?
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@unique([projectId, key])
+}
+
+model EvidencePassage {
+  id          String       @id @default(uuid())
+  projectId   String
+  fileId      String?
+  pool        EvidencePool
+  tier        EvidenceTier
+  sourceId    String?
+  doi         String?
+  title       String?
+  publicationYear Int?
+  url         String?
+  passage     String
+  license     String?
+  authors     String[]     @default([])
+  embedding   Unsupported("vector(768)")?
+  createdAt   DateTime     @default(now())
+  file        ProjectFile? @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  claims      ClaimEvidence[]
+  @@index([projectId, pool])
+  @@index([doi])
+}
+
+model Claim {
+  id              String        @id @default(uuid())
+  projectId       String
+  sectionKey      String
+  sentenceIndex   Int
+  sentence        String
+  pool            EvidencePool
+  supportStatus   String        @default("PENDING")
+  verification    Json?
+  createdAt       DateTime      @default(now())
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  evidence        ClaimEvidence[]
+  @@index([projectId, sectionKey])
+}
+
+model ClaimEvidence {
+  claimId    String
+  passageId  String
+  claim      Claim           @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  passage    EvidencePassage @relation(fields: [passageId], references: [id], onDelete: Cascade)
+  @@id([claimId, passageId])
+}
+
+model GenerationJob {
+  id           String   @id @default(uuid())
+  projectId    String
+  idempotencyKey String @unique
+  kind         String
+  stage        String
+  status       JobStatus @default(QUEUED)
+  progress     Int      @default(0)
+  attempts     Int      @default(0)
+  error        String?
+  payload      Json?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@index([projectId, status])
+}
+
+model Payment {
+  id                    String        @id @default(uuid())
+  projectId             String
+  provider              String        @default("PAYSTACK")
+  providerReference     String        @unique
+  providerTransactionId String?       @unique
+  amountMinor           Int
+  currency              String
+  status                PaymentStatus @default(PENDING)
+  checkoutUrl           String?
+  rawEvent              Json?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  project               Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@index([projectId, status])
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid())
+  projectId   String?
+  actorId     String?
+  event       String
+  details     Json?
+  createdAt   DateTime @default(now())
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  @@index([projectId, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model ReviewAction {
+  id        String           @id @default(uuid())
+  projectId String
+  actorId   String
+  type      ReviewActionType
+  note      String?
+  content   Json?
+  createdAt DateTime         @default(now())
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actor     User             @relation(fields: [actorId], references: [id])
+}
+
+model StyleContract {
+  id         String   @id @default(uuid())
+  version    Int      @unique
+  content    Json
+  confidence String   @default("LOW")
+  source     String   @default("CALIBRATION")
+  acceptedBy String?
+  createdAt  DateTime @default(now())
+}
+
+model StyleFeedback {
+  id         String   @id @default(uuid())
+  adminId    String
+  projectId  String
+  original   String
+  accepted   String
+  status     String   @default("QUEUED")
+  createdAt  DateTime @default(now())
+  processedAt DateTime?
+  @@index([status, createdAt])
+}
+
+model ModelSetting {
+  id        String   @id @default(uuid())
+  slot      String   @unique
+  provider  String   @default("OLLAMA")
+  modelName String
+  baseUrl   String?
+  updatedAt DateTime @updatedAt
+}
+
+model UsageEntry {
+  id           String   @id @default(uuid())
+  projectId    String
+  provider     String
+  operation    String
+  inputUnits   Int      @default(0)
+  outputUnits  Int      @default(0)
+  estimatedCost Decimal? @db.Decimal(12, 6)
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@index([projectId, createdAt])
+}
+
+model ArchivedProject {
+  id          String   @id @default(uuid())
+  projectId   String   @unique
+  ownerId     String
+  storageKey  String
+  sizeBytes   Int
+  archivedAt  DateTime @default(now())
+}
+
+model ProjectExport {
+  id        String   @id @default(uuid())
+  projectId String
+  version   Int
+  docxKey   String
+  pdfKey    String?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@unique([projectId, version])
+}

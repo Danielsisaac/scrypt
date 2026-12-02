@@ -1,0 +1,14 @@
+**/node_modules
+**/.next
+**/.git
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+scrypt/calibration
+scrypt/dist
+scrypt/dist-calibration
+scrypt/coverage
+scrypt_rewriter/node_modules
+scrypt_rewriter/tests
+scrypt_rewriter/calibration
+scrypt_rewriter/dist-calibration

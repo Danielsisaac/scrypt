@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scrypt versioned style contract",
+  "type": "object",
+  "required": ["version", "createdAt", "calibration", "register", "transformations", "guards", "validation"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "calibration": { "type": "object", "required": ["sourceFiles", "holdoutFraction"], "properties": { "sourceFiles": { "type": "array", "items": { "type": "string" } }, "holdoutFraction": { "type": "number", "minimum": 0.1, "maximum": 0.3 } } },
+    "register": { "type": "array", "items": { "type": "string" } },
+    "transformations": { "type": "array", "items": { "type": "string" } },
+    "guards": { "type": "array", "items": { "type": "string" } },
+    "validation": { "type": "object", "properties": { "holdoutScore": { "type": "number" }, "rounds": { "type": "integer" }, "status": { "type": "string" } } },
+    "confidence": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] }
+  },
+  "additionalProperties": true
+}
